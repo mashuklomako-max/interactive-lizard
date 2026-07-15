@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Интерактивная рептилия</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #050505; /* Темный красивый фон */
+            cursor: none; /* Прячем курсор, чтобы ящерица двигалась за "невидимкой" */
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Подстраиваем размер экрана под окно браузера
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        // Координаты мыши
+        const mouse = { x: canvas.width / 2, y: canvas.height / 2 };
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+
+        // Параметры "позвоночника" рептилии
+        const numNodes = 40;       // Количество позвонков
+        const segmentLength = 12;  // Расстояние между ними
+        const nodes = [];
+
+        // Создаем начальные координаты для всех позвонков
+        for (let i = 0; i < numNodes; i++) {
+            nodes.push({ x: mouse.x, y: mouse.y, angle: 0 });
+        }
+
+        // Обновление позиций скелета
+        function update() {
+            // Голова (первое звено) плавно тянется к мышке
+            const head = nodes[0];
+            const dx = mouse.x - head.x;
+            const dy = mouse.y - head.y;
+            head.angle = Math.atan2(dy, dx);
+            head.x += dx * 0.15; // Скорость следования
+            head.y += dy * 0.15;
+
+            // Каждое следующее звено притягивается к предыдущему
+            for (let i = 1; i < numNodes; i++) {
+                const prev = nodes[i - 1];
+                const curr = nodes[i];
+                const dx = prev.x - curr.x;
+                const dy = prev.y - curr.y;
+                curr.angle = Math.atan2(dy, dx);
+                
+                // Рассчитываем жесткое расстояние между звеньями
+                const dist = Math.hypot(dx, dy);
+                if (dist > segmentLength) {
+                    curr.x = prev.x - Math.cos(curr.angle) * segmentLength;
+                    curr.y = prev.y - Math.sin(curr.angle) * segmentLength;
+                }
+            }
+        }
+
+        // Отрисовка лапок
+        function drawLeg(nodeIndex, legLength, side) {
+            const node = nodes[nodeIndex];
+            if (!node) return;
+
+            // Угол, перпендикулярный телу (вправо или влево)
+            const perpAngle = node.angle + (Math.PI / 2) * side;
+
+            // Точка крепления плеча/бедра к позвоночнику
+            const attachX = node.x + Math.cos(perpAngle) * 5;
+            const attachY = node.y + Math.sin(perpAngle) * 5;
+
+            // Динамичное "покачивание" лапок при движении
+            const time = Date.now() * 0.006;
+            const wiggle = Math.sin(time + nodeIndex) * 12;
+
+            // Сустав (локоть/колено)
+            const jointX = attachX + Math.cos(perpAngle - 0.4 * side) * (legLength * 0.6) + Math.cos(node.angle) * wiggle;
+            const jointY = attachY + Math.sin(perpAngle - 0.4 * side) * (legLength * 0.6) + Math.sin(node.angle) * wiggle;
+
+            // Ступня/пальцы
+            const footX = jointX + Math.cos(perpAngle + 0.5 * side) * (legLength * 0.4);
+            const footY = jointY + Math.sin(perpAngle + 0.5 * side) * (legLength * 0.4);
+
+            ctx.beginPath();
+            ctx.moveTo(attachX, attachY);
+            ctx.lineTo(jointX, jointY);
+            ctx.lineTo(footX, footY);
+            ctx.stroke();
+
+            // Маленькие "пальчики" на лапках
+            for (let angleOffset of [-0.3, 0, 0.3]) {
+                ctx.beginPath();
+                ctx.moveTo(footX, footY);
+                ctx.lineTo(
+                    footX + Math.cos(perpAngle + (0.5 + angleOffset) * side) * 5,
+                    footY + Math.sin(perpAngle + (0.5 + angleOffset) * side) * 5
+                );
+                ctx.stroke();
+            }
+        }
+
+        // Основная функция рисования
+        function draw() {
+            // Очищаем экран на каждом кадре
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'; // Цвет костей
+            ctx.lineWidth = 1.5;
+
+            // Рисуем позвоночник и поперечные ребра
+            for (let i = 0; i < numNodes; i++) {
+                const node = nodes[i];
+                
+                // Рассчитываем длину ребер (они шире в груди и сужаются к хвосту)
+                let ribWidth = 0;
+                if (i > 3 && i < 35) {
+                    ribWidth = Math.sin((i - 3) / 32 * Math.PI) * 18;
+                }
+
+                if (ribWidth > 0) {
+                    const perpAngle = node.angle + Math.PI / 2;
+                    const cos = Math.cos(perpAngle);
+                    const sin = Math.sin(perpAngle);
+
+                    ctx.beginPath();
+                    ctx.moveTo(node.x - cos * ribWidth, node.y - sin * ribWidth);
+                    ctx.lineTo(node.x + cos * ribWidth, node.y + sin * ribWidth);
+                    ctx.stroke();
+                }
+
+                // Линия самого хребта
+                if (i > 0) {
+                    ctx.beginPath();
+                    ctx.moveTo(nodes[i-1].x, nodes[i-1].y);
+                    ctx.lineTo(node.x, node.y);
+                    ctx.stroke();
+                }
+            }
+
+            // Рисуем лапки (передние на 8-м звене, задние на 20-м)
+            drawLeg(8, 30, 1);   // Правая передняя
+            drawLeg(8, 30, -1);  // Левая передняя
+            drawLeg(20, 26, 1);  // Правая задняя
+            drawLeg(20, 26, -1); // Левая задняя
+        }
+
+        // Бесконечный цикл анимации
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>
